@@ -78,25 +78,28 @@ class CWMR(Algo):
 
         a, b, c = a[0, 0], b[0, 0], c[0, 0]
 
-        lam = max(
-            0,
-            (-b + sqrt(b**2 - 4 * a * c)) / (2.0 * a),
-            (-b - sqrt(b**2 - 4 * a * c)) / (2.0 * a),
-        )
+        if a != 0:
+            discriminant = b**2 - 4 * a * c
+            if discriminant < 0:
+                lam = max(0, -b / (2.0 * a))
+            else:
+                sq = sqrt(discriminant)
+                lam = max(0, (-b + sq) / (2.0 * a), (-b - sq) / (2.0 * a))
+        elif b != 0:
+            lam = max(0, -c / b)
+        else:
+            lam = 0
         # bound it due to numerical problems
         lam = min(lam, 1e7)
 
         # update mu and sigma
-        U_sqroot = 0.5 * (-lam * theta * V + sqrt(lam**2 * theta**2 * V**2 + 4 * V))
+        V_scalar = float(V[0, 0])
+        U_sqroot = 0.5 * (-lam * theta * V_scalar + sqrt(lam**2 * theta**2 * V_scalar**2 + 4 * V_scalar))
         mu = mu - lam * sigma * (x - x_upper) / M
-        sigma = inv(inv(sigma) + theta * lam / U_sqroot * diag(x) ** 2)
-        """
-        tmp_sigma = inv(inv(sigma) + theta*lam/U_sqroot*diag(xt)^2);
-        % Don't update sigma if results are badly scaled.
-        if all(~isnan(tmp_sigma(:)) & ~isinf(tmp_sigma(:)))
-            sigma = tmp_sigma;
-        end
-        """
+        diag_x2 = np.matrix(np.diag(np.asarray(x).flatten() ** 2))
+        tmp_sigma = inv(inv(sigma) + theta * lam / U_sqroot * diag_x2)
+        if np.all(np.isfinite(tmp_sigma)):
+            sigma = tmp_sigma
         return mu, sigma
 
 
@@ -113,24 +116,26 @@ class CWMR_VAR(CWMR):
 
         a, b, c = a[0, 0], b[0, 0], c[0, 0]
 
-        lam = max(
-            0,
-            (-b + sqrt(b**2 - 4 * a * c)) / (2.0 * a),
-            (-b - sqrt(b**2 - 4 * a * c)) / (2.0 * a),
-        )
+        if a != 0:
+            discriminant = b**2 - 4 * a * c
+            if discriminant < 0:
+                lam = max(0, -b / (2.0 * a))
+            else:
+                sq = sqrt(discriminant)
+                lam = max(0, (-b + sq) / (2.0 * a), (-b - sq) / (2.0 * a))
+        elif b != 0:
+            lam = max(0, -c / b)
+        else:
+            lam = 0
         # bound it due to numerical problems
         lam = min(lam, 1e7)
 
         # update mu and sigma
         mu = mu - lam * sigma * (x - x_upper) / M
-        sigma = inv(inv(sigma) + 2 * lam * theta * diag(x) ** 2)
-        """
-        tmp_sigma = inv(inv(sigma) + theta*lam/U_sqroot*diag(xt)^2);
-        % Don't update sigma if results are badly scaled.
-        if all(~isnan(tmp_sigma(:)) & ~isinf(tmp_sigma(:)))
-            sigma = tmp_sigma;
-        end
-        """
+        diag_x2 = np.matrix(np.diag(np.asarray(x).flatten() ** 2))
+        tmp_sigma = inv(inv(sigma) + 2 * lam * theta * diag_x2)
+        if np.all(np.isfinite(tmp_sigma)):
+            sigma = tmp_sigma
         return mu, sigma
 
 

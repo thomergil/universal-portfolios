@@ -58,16 +58,18 @@ class PAMR(Algo):
         and minimize distance to previous weights."""
         x_mean = np.mean(x)
         le = max(0.0, np.dot(b, x) - eps)
+        denom = np.linalg.norm(x - x_mean) ** 2
 
-        if self.variant == 0:
-            lam = le / np.linalg.norm(x - x_mean) ** 2
+        if le == 0.0 or denom == 0.0:
+            # No loss or no direction to move (all prices equal).
+            # Per MATLAB reference: skip update, retain prior weights.
+            lam = 0.0
+        elif self.variant == 0:
+            lam = le / denom
         elif self.variant == 1:
-            lam = min(C, le / np.linalg.norm(x - x_mean) ** 2)
+            lam = min(C, le / denom)
         elif self.variant == 2:
-            lam = le / (np.linalg.norm(x - x_mean) ** 2 + 0.5 / C)
-
-        # limit lambda to avoid numerical problems
-        lam = min(100000, lam)
+            lam = le / (denom + 0.5 / C)
 
         # update portfolio
         b = b - lam * (x - x_mean)

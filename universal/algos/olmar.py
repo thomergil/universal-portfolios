@@ -28,7 +28,7 @@ class OLMAR(Algo):
         super().__init__(min_history=1)
 
         # input check
-        if window < 2:
+        if window < 3:
             raise ValueError("window parameter must be >=3")
         if eps < 1:
             raise ValueError("epsilon parameter must be >=1")
@@ -45,12 +45,15 @@ class OLMAR(Algo):
         return np.ones(m) / m
 
     def init_step(self, X):
-        # self.x_pred = X.iloc[1, :] / X.iloc[0, :]
-        self.x_pred = X.iloc[0, :]
+        # EMA prediction initialized to ones (neutral) per MATLAB reference
+        m = X.shape[1]
+        self.x_pred = np.ones(m)
 
     def step(self, x, last_b, history):
         # calculate return prediction
-        if len(history) < self.window + 1:
+        # SMA needs window+1 rows; EMA needs only 2 rows (per MATLAB reference)
+        min_rows = self.window + 1 if self.ma_type == "SMA" else 2
+        if len(history) < min_rows:
             x_pred = history.iloc[-1]
         else:
             x_pred = self.predict(x, history.iloc[-self.window :])

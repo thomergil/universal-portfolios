@@ -289,7 +289,13 @@ def rolling_cov_pairwise(df: pd.DataFrame, **kwargs) -> pd.DataFrame:
 
 
 def rolling_corr(x, y, **kwargs):
-    """Rolling correlation between columns from x and y."""
+    """Rolling correlation between columns from x and y.
+
+    Returns:
+        RXY: ndarray of shape (n, k, k) — pairwise rolling correlations.
+        EX: ndarray of shape (n, k) — rolling means of x.
+        EY: ndarray of shape (n, k) — rolling means of y.
+    """
 
     def rolling(dataframe, *args, **kwargs):
         ret = dataframe.copy()
@@ -312,9 +318,13 @@ def rolling_corr(x, y, **kwargs):
             DY = EY2[col_y] - EY[col_y] ** 2
             product = x[col_x] * y[col_y]
             RXY[:, i, j] = product.rolling(**kwargs).mean() - EX[col_x] * EY[col_y]
-            RXY[:, i, j] = RXY[:, i, j] / np.sqrt(DX * DY)
+            denom = np.sqrt(DX * DY)
+            # Per Borodin et al. (2004): when either series has zero variance,
+            # the correlation is defined as 0 (not NaN).
+            with np.errstate(invalid="ignore", divide="ignore"):
+                RXY[:, i, j] = np.where(denom == 0, 0.0, RXY[:, i, j] / denom)
 
-    return RXY, EX.values
+    return RXY, EX.values, EY.values
 
 
 def simplex_proj(y):

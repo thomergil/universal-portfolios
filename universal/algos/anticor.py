@@ -62,7 +62,11 @@ class Anticor(Algo):
                         continue
 
                     # Bug 5 fix: paper uses mu[i] >= mu[j] (not strictly >).
-                    if mu[i] >= mu[j] and M[i, j] > 0:
+                    # Tolerance: _convert_prices introduces ~1e-17 noise in
+                    # price relatives.  Without tolerance, two stocks with
+                    # nearly identical mu can produce asymmetric claims
+                    # depending on floating-point rounding.
+                    if mu[i] >= mu[j] - 1e-10 and M[i, j] > 0:
                         claim[i, j] += M[i, j]
                         # autocorrelation
                         if M[i, i] < 0:

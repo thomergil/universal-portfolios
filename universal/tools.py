@@ -318,7 +318,7 @@ def rolling_corr(x, y, **kwargs):
             DY = EY2[col_y] - EY[col_y] ** 2
             product = x[col_x] * y[col_y]
             RXY[:, i, j] = product.rolling(**kwargs).mean() - EX[col_x] * EY[col_y]
-            denom = np.sqrt(DX * DY)
+            denom = np.sqrt(np.maximum(DX * DY, 0.0))
             # Per Borodin et al. (2004): when either series has zero variance,
             # the correlation is defined as 0 (not NaN).
             with np.errstate(invalid="ignore", divide="ignore"):

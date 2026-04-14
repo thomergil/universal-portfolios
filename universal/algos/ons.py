@@ -34,27 +34,27 @@ class ONS(Algo):
 
     def init_step(self, X):
         m = X.shape[1]
-        self.A = np.asmatrix(np.eye(m))
-        self.b = np.asmatrix(np.zeros(m)).T
+        self.A = np.eye(m)
+        self.b = np.zeros((m, 1))
 
     def step(self, r, p, history):
         # calculate gradient
-        grad = np.asmatrix(r / np.dot(p, r)).T
+        grad = (np.asarray(r, dtype=float) / np.dot(p, r)).reshape(-1, 1)
         # update A
-        self.A += grad * grad.T
+        self.A += grad @ grad.T
         # update b
         self.b += (1 + 1.0 / self.beta) * grad
 
         # projection of p induced by norm A
-        pp = self.projection_in_norm(self.delta * self.A.I * self.b, self.A)
+        pp = self.projection_in_norm(self.delta * np.linalg.solve(self.A, self.b), self.A)
         return pp * (1 - self.eta) + np.ones(len(r)) / float(len(r)) * self.eta
 
     def projection_in_norm(self, x, M):
-        """Projection of x to simplex indiced by matrix M. Uses quadratic programming."""
+        """Projection of x to simplex induced by matrix M. Uses quadratic programming."""
         m = M.shape[0]
 
-        P = matrix(2 * M)
-        q = matrix(-2 * M * x)
+        P = matrix(2.0 * np.asarray(M, dtype=float))
+        q = matrix(-2.0 * np.asarray(M @ x, dtype=float).flatten())
         G = matrix(-np.eye(m))
         h = matrix(np.zeros((m, 1)))
         A = matrix(np.ones((1, m)))

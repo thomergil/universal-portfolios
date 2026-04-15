@@ -288,43 +288,84 @@ def rolling_cov_pairwise(df: pd.DataFrame, **kwargs) -> pd.DataFrame:
     return df.rolling(**kwargs).cov(other=df, pairwise=True)
 
 
+def _rolling_mean_np(a, w):
+    """Fast rolling mean using cumsum. Returns (n, k) array with NaN for t < w-1.
+
+    Matches pandas rolling().mean() semantics: windows with fewer than w
+    valid (non-NaN) values produce NaN.
+    """
+    n, k = a.shape
+    result = np.full((n, k), np.nan)
+
+    if not np.isnan(a).any():
+        # Fast path: no NaN values — skip validity tracking entirely.
+        cs = np.cumsum(a, axis=0)
+        pad = np.concatenate([np.zeros((1, k)), cs[:n - w]])
+        result[w - 1:] = (cs[w - 1:] - pad) / w
+        return result
+
+    valid = ~np.isnan(a)
+    clean = np.where(valid, a, 0.0)
+    cs = np.cumsum(clean, axis=0)
+    cv = np.cumsum(valid.astype(float), axis=0)
+    pad_cs = np.concatenate([np.zeros((1, k)), cs[:n - w]])
+    pad_cv = np.concatenate([np.zeros((1, k)), cv[:n - w]])
+    window_sum = cs[w - 1:] - pad_cs
+    window_count = cv[w - 1:] - pad_cv
+    valid_window = window_count >= w
+    with np.errstate(invalid="ignore", divide="ignore"):
+        result[w - 1:] = np.where(valid_window, window_sum / window_count, np.nan)
+    return result
+
+
 def rolling_corr(x, y, **kwargs):
     """Rolling correlation between columns from x and y.
+
+    Uses numpy cumsum for rolling means (no per-column pandas loop),
+    then computes the full (n, k, k) correlation tensor via broadcasting.
 
     Returns:
         RXY: ndarray of shape (n, k, k) — pairwise rolling correlations.
         EX: ndarray of shape (n, k) — rolling means of x.
         EY: ndarray of shape (n, k) — rolling means of y.
     """
+    w = kwargs.get("window", kwargs.get("min_periods", 1))
 
-    def rolling(dataframe, *args, **kwargs):
-        ret = dataframe.copy()
-        for col in ret:
-            ret[col] = ret[col].rolling(*args, **kwargs).mean()
-        return ret
+    xv = x.values.astype(float)
+    yv = y.values.astype(float)
+    n, k = xv.shape
 
-    n, k = x.shape
+    EX = _rolling_mean_np(xv, w)          # (n, k)
+    EY = _rolling_mean_np(yv, w)          # (n, k)
+    EX2 = _rolling_mean_np(xv ** 2, w)    # (n, k)
+    EY2 = _rolling_mean_np(yv ** 2, w)    # (n, k)
 
-    EX = rolling(x, **kwargs)
-    EY = rolling(y, **kwargs)
-    EX2 = rolling(x**2, **kwargs)
-    EY2 = rolling(y**2, **kwargs)
+    # Variance per column: Var(X_i) = E[X_i^2] - E[X_i]^2
+    # Clamp to zero: floating-point arithmetic can produce tiny negative values
+    # from the E[X^2] - E[X]^2 subtraction when variance is truly zero.
+    DX = np.maximum(EX2 - EX ** 2, 0.0)   # (n, k)
+    DY = np.maximum(EY2 - EY ** 2, 0.0)   # (n, k)
 
-    RXY = np.zeros((n, k, k))
+    # Cross-products: E[X_i * Y_j] column-by-column to avoid (n, k*k) allocation.
+    # Peak memory: (n, k) per column instead of (n, k*k) for the full tensor.
+    EXY = np.empty((n, k, k))
+    for j in range(k):
+        EXY[:, :, j] = _rolling_mean_np(xv * yv[:, j:j + 1], w)
 
-    for i, col_x in enumerate(x):
-        for j, col_y in enumerate(y):
-            DX = EX2[col_x] - EX[col_x] ** 2
-            DY = EY2[col_y] - EY[col_y] ** 2
-            product = x[col_x] * y[col_y]
-            RXY[:, i, j] = product.rolling(**kwargs).mean() - EX[col_x] * EY[col_y]
-            denom = np.sqrt(np.maximum(DX * DY, 0.0))
-            # Per Borodin et al. (2004): when either series has zero variance,
-            # the correlation is defined as 0 (not NaN).
-            with np.errstate(invalid="ignore", divide="ignore"):
-                RXY[:, i, j] = np.where(denom == 0, 0.0, RXY[:, i, j] / denom)
+    # Covariance: Cov(X_i, Y_j) = E[X_i*Y_j] - E[X_i]*E[Y_j]
+    RXY = EXY - EX[:, :, None] * EY[:, None, :]  # (n, k, k)
 
-    return RXY, EX.values, EY.values
+    # Denominator: sqrt(Var(X_i) * Var(Y_j))
+    denom = np.sqrt(np.maximum(DX[:, :, None] * DY[:, None, :], 0.0))  # (n, k, k)
+
+    # Correlation: zero when either series has zero variance
+    with np.errstate(invalid="ignore", divide="ignore"):
+        RXY = np.where(denom == 0, 0.0, RXY / denom)
+
+    # Replace NaN from the warm-up period with 0
+    RXY = np.where(np.isnan(RXY), 0.0, RXY)
+
+    return RXY, EX, EY
 
 
 def simplex_proj(y):
